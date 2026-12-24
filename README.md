@@ -115,7 +115,7 @@ src/components/StrengthSession.tsx   fullscreen strength logger
 src/lib                       dates, targets, gist sync, storage, form clips
 .github/workflows/deploy.yml  Pages deploy
 scripts/sample-data.mjs       rewrites the starter file
-scripts/form-placeholders.py  redraws the placeholder clips
+scripts/form-demos.py         redraws the illustrated form clips
 ```
 
 ## Form clips
@@ -124,11 +124,11 @@ Form on a strength exercise opens a sheet and plays a short loop. The week contr
 
 Clips live in `public/form-demos/`, one file per exercise on the presets and the ski plan. `src/lib/demos.ts` maps the exercise name to that file. WebM is what the files use now. A GIF with the same name also plays.
 
-Goblet squat, flat dumbbell bench press, incline press, dumbbell curl, and hip thrust are short trims from the [wger](https://wger.de/) library under CC BY-SA 4.0. Credits are in `public/form-demos/CREDITS.txt` and on the sheet. The other exercises are placeholder stick figures, labeled Placeholder, so a demo still plays with the phone offline. They are not filmed form.
+Goblet squat, flat dumbbell bench press, incline press, dumbbell curl, and hip thrust are short trims from the [wger](https://wger.de/) library under CC BY-SA 4.0. Credits are in `public/form-demos/CREDITS.txt` and on the sheet. The other exercises are original illustrated loops, captioned as an illustrated form guide, so a demo still plays with the phone offline. They are coaching drawings, not filmed form.
 
-To drop in a real clip, replace the WebM at that exercise’s path with a short, muted file about 480px wide. A GIF named the same way works too. Then set that exercise’s `source` to `wger` and add a `credit` line in `src/lib/demos.ts`. `python3 scripts/form-placeholders.py` redraws only the placeholders, and only if ffmpeg is installed. It does not touch the filmed files.
+To drop in a real clip, replace the WebM at that exercise’s path with a short, muted file about 480px wide. A GIF named the same way works too. Then set that exercise’s `source` to `wger` and add a `credit` line in `src/lib/demos.ts`. `python3 scripts/form-demos.py` redraws only the illustrated clips, and only if Python cairo, Pillow, and ffmpeg are installed. It does not touch the filmed files. Pass `--only kettlebell-swing` to redraw one clip, or `--sheets /tmp/form-sheets` to write keyframe grids.
 
-Learn more, at the bottom of the sheet, still opens the wger page for that exercise.
+Learn more, at the bottom of the sheet, opens the wger page when that exercise has a matching guide.
 
 ## Data model
 
