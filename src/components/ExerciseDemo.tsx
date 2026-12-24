@@ -67,19 +67,19 @@ export function ExerciseDemo({ name, className }: { name: string; className?: st
           {failed ? <p className="form-stage-note">This clip didn’t load.</p> : <Clip demo={demo} active={open} reduceMotion={reduceMotion} onError={() => setFailedClip(demo.clip)} />}
         </div>
         <div className="form-sheet-foot">
-          {demo.source === 'placeholder' ? (
-            <p className="muted fine">
-              <span className="badge warn">Placeholder</span> Stick-figure stand-in, not a filmed demo.
-            </p>
+          {demo.source === 'animated' ? (
+            <p className="muted fine">Illustrated form guide</p>
           ) : (
             <p className="muted fine">{demo.credit}</p>
           )}
-          <p className="form-sheet-more">
-            <a className="text-link" href={demo.href} target="_blank" rel="noopener noreferrer">
-              Learn more on {FORM_LIBRARY.name}
-              <span className="sr-only">, opens in a new tab</span>
-            </a>
-          </p>
+          {demo.href ? (
+            <p className="form-sheet-more">
+              <a className="text-link" href={demo.href} target="_blank" rel="noopener noreferrer">
+                Learn more on {FORM_LIBRARY.name}
+                <span className="sr-only">, opens in a new tab</span>
+              </a>
+            </p>
+          ) : null}
         </div>
       </dialog>
     </>
