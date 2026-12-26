@@ -36,6 +36,24 @@ export function solveTwoBone(root, target, pole, len1, len2) {
   return { mid, end };
 }
 
+/** Place the mid joint on the root-to-target line so the limb reads locked straight. */
+export function solveStraight(root, target, len1, len2) {
+  const toTarget = sub(target, root);
+  let d = len(toTarget);
+  const maxD = len1 + len2;
+  let end = copy(target);
+  if (d < 1e-6) {
+    end = add(root, { x: 0, y: -maxD, z: 0 });
+    d = maxD;
+  } else if (d > maxD) {
+    end = add(root, mul(norm(toTarget), maxD));
+    d = maxD;
+  }
+  const dir = norm(sub(end, root));
+  const mid = add(root, mul(dir, Math.min(len1, d)));
+  return { mid, end };
+}
+
 export function reachClamp(root, target, maxReach) {
   const d = dist(root, target);
   if (d <= maxReach) return copy(target);

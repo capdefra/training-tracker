@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { add, mul, norm, sub } from './math.js';
-import { solveTwoBone } from './ik.js';
+import { solveStraight, solveTwoBone } from './ik.js';
 
 export const BODY = {
   height: 1.78,
@@ -18,38 +18,10 @@ const SKIN = 0xc5ced6;
 const SKIN_DEEP = 0xa8b3be;
 const SHOE = 0x2c3440;
 const SOLE = 0x6a7582;
-const HIGHLIGHT_TEAL = new THREE.Color(0x3ecf8e);
-const HIGHLIGHT_CORAL = new THREE.Color(0xff8f78);
-const MUSCLE_PARTS = {
-  glutes: ['Lhip', 'Rhip', 'trunk'],
-  hamstrings: ['Lthigh', 'Rthigh'],
-  quads: ['Lthigh', 'Rthigh', 'Lknee', 'Rknee'],
-  calves: ['Lshin', 'Rshin'],
-  lats: ['trunk'],
-  back: ['trunk'],
-  shoulders: ['Ldelt', 'Rdelt', 'Lshoulder', 'Rshoulder'],
-  'rear-delts': ['Ldelt', 'Rdelt'],
-  triceps: ['Lupper', 'Rupper'],
-  core: ['trunk'],
-  obliques: ['trunk'],
-  chest: ['trunk'],
-  hips: ['Lhip', 'Rhip'],
-};
-const MUSCLE_TINT = {
-  glutes: HIGHLIGHT_TEAL,
-  hamstrings: HIGHLIGHT_TEAL,
-  quads: HIGHLIGHT_CORAL,
-  calves: HIGHLIGHT_CORAL,
-  lats: HIGHLIGHT_TEAL,
-  back: HIGHLIGHT_TEAL,
-  shoulders: HIGHLIGHT_CORAL,
-  'rear-delts': HIGHLIGHT_CORAL,
-  triceps: HIGHLIGHT_CORAL,
-  core: HIGHLIGHT_TEAL,
-  obliques: HIGHLIGHT_TEAL,
-  chest: HIGHLIGHT_CORAL,
-  hips: HIGHLIGHT_TEAL,
-};
+const TEAL = new THREE.Color(0x3ecf8e);
+const CORAL = new THREE.Color(0xff8f78);
+const SKIN_COLOR = new THREE.Color(SKIN);
+const SKIN_DEEP_COLOR = new THREE.Color(SKIN_DEEP);
 
 function matte(color, extras = {}) {
   return new THREE.MeshStandardMaterial({
@@ -70,6 +42,8 @@ function physical(color) {
     sheen: 0.22,
     sheenColor: new THREE.Color(0xc5ced8),
     sheenRoughness: 0.55,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
   });
 }
 
@@ -134,6 +108,7 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _tint = new THREE.Color();
 
 function placeAlong(obj, from, to) {
   _a.set(from.x, from.y, from.z);
@@ -188,6 +163,19 @@ function makeShoe(material, soleMat) {
   return g;
 }
 
+function resetSkin(material, deep = false) {
+  material.color.copy(deep ? SKIN_DEEP_COLOR : SKIN_COLOR);
+  material.emissive.setHex(0x000000);
+  material.emissiveIntensity = 0;
+}
+
+function tintSkin(material, highlight, amount) {
+  _tint.copy(material.color).lerp(highlight, amount);
+  material.color.copy(_tint);
+  material.emissive.copy(highlight);
+  material.emissiveIntensity = Math.max(material.emissiveIntensity, 0.10 + amount * 0.28);
+}
+
 export class Mannequin {
   constructor() {
     this.root = new THREE.Group();
@@ -195,84 +183,83 @@ export class Mannequin {
     this.skinDeep = physical(SKIN_DEEP);
     this.shoeMat = matte(SHOE, { roughness: 0.62 });
     this.soleMat = matte(SOLE, { roughness: 0.7 });
-    this.skinParts = [];
-    this.partMeshes = {};
 
-    this.trunk = this.skinMesh(mesh(this.buildTrunk(), this.skin), 'trunk');
-    this.neck = this.skinMesh(mesh(new THREE.CapsuleGeometry(0.046, 0.08, 6, 16), this.skin), 'neck');
+    this.trunkMat = physical(SKIN);
+    this.neckMat = physical(SKIN);
+    this.headMat = physical(SKIN);
+    this.trunk = mesh(this.buildTrunk(), this.trunkMat);
+    this.neck = mesh(new THREE.CapsuleGeometry(0.046, 0.08, 6, 16), this.neckMat);
     this.head = this.buildHead();
     this.root.add(this.trunk, this.neck, this.head);
 
     this.sides = {};
+    this.partMats = [this.trunkMat, this.neckMat, this.headMat];
     for (const side of ['L', 'R']) {
       const sign = side === 'L' ? -1 : 1;
-      const thigh = this.skinMesh(mesh(limbGeometry(BODY.thigh, [
+      const thighMat = physical(SKIN);
+      const shinMat = physical(SKIN);
+      const upperMat = physical(SKIN);
+      const foreMat = physical(SKIN);
+      const shoulderMat = physical(SKIN);
+      const elbowMat = physical(SKIN);
+      const hipMat = physical(SKIN);
+      const kneeMat = physical(SKIN);
+      const ankleMat = physical(SKIN);
+      const handMat = physical(SKIN);
+      const deltMat = physical(SKIN);
+      this.partMats.push(
+        thighMat, shinMat, upperMat, foreMat, shoulderMat, elbowMat,
+        hipMat, kneeMat, ankleMat, handMat, deltMat,
+      );
+
+      const thigh = mesh(limbGeometry(BODY.thigh, [
         { t: 0, rx: 0.078, rz: 0.082 },
         { t: 0.18, rx: 0.086, rz: 0.09 },
         { t: 0.45, rx: 0.08, rz: 0.078 },
         { t: 0.78, rx: 0.062, rz: 0.06 },
         { t: 1, rx: 0.052, rz: 0.05 },
-      ]), this.skin), `${side}thigh`);
+      ]), thighMat);
       thigh.userData.restLength = BODY.thigh;
-      const shin = this.skinMesh(mesh(limbGeometry(BODY.shin, [
+      const shin = mesh(limbGeometry(BODY.shin, [
         { t: 0, rx: 0.05, rz: 0.05 },
         { t: 0.22, rx: 0.058, rz: 0.062, z: -0.006 },
         { t: 0.55, rx: 0.046, rz: 0.044 },
         { t: 1, rx: 0.034, rz: 0.034 },
-      ]), this.skin), `${side}shin`);
+      ]), shinMat);
       shin.userData.restLength = BODY.shin;
-      const upper = this.skinMesh(mesh(limbGeometry(BODY.upperArm, [
+      const upper = mesh(limbGeometry(BODY.upperArm, [
         { t: 0, rx: 0.05, rz: 0.052 },
         { t: 0.22, rx: 0.052, rz: 0.05 },
         { t: 0.7, rx: 0.04, rz: 0.04 },
         { t: 1, rx: 0.034, rz: 0.034 },
-      ]), this.skin), `${side}upper`);
+      ]), upperMat);
       upper.userData.restLength = BODY.upperArm;
-      const fore = this.skinMesh(mesh(limbGeometry(BODY.forearm, [
+      const fore = mesh(limbGeometry(BODY.forearm, [
         { t: 0, rx: 0.036, rz: 0.034 },
         { t: 0.28, rx: 0.038, rz: 0.034 },
         { t: 1, rx: 0.026, rz: 0.024 },
-      ]), this.skin), `${side}fore`);
+      ]), foreMat);
       fore.userData.restLength = BODY.forearm;
 
-      const shoulder = this.skinMesh(sphere(0.068, this.skin, 1.18, 0.98, 1.08), `${side}shoulder`);
-      const elbow = this.skinMesh(sphere(0.040, this.skin), `${side}elbow`);
-      const hip = this.skinMesh(sphere(0.078, this.skin, 1.08, 0.95, 1.05), `${side}hip`);
-      const knee = this.skinMesh(sphere(0.054, this.skin, 1.05, 0.95, 1.08), `${side}knee`);
-      const ankle = this.skinMesh(sphere(0.036, this.skin), `${side}ankle`);
-      const hand = makeHand(this.skin, side);
-      this.ownSkin(hand);
+      const shoulder = sphere(0.068, shoulderMat, 1.18, 0.98, 1.08);
+      const elbow = sphere(0.040, elbowMat);
+      const hip = sphere(0.078, hipMat, 1.08, 0.95, 1.05);
+      const knee = sphere(0.054, kneeMat, 1.05, 0.95, 1.08);
+      const ankle = sphere(0.036, ankleMat);
+      const hand = makeHand(handMat, side);
       const shoe = makeShoe(this.shoeMat, this.soleMat);
-      const delt = this.skinMesh(sphere(0.064, this.skin, 1.22, 0.88, 1.08), `${side}delt`);
+      const delt = sphere(0.064, deltMat, 1.22, 0.88, 1.08);
 
       this.root.add(thigh, shin, upper, fore, shoulder, elbow, hip, knee, ankle, hand, shoe, delt);
       this.sides[side] = {
         sign, thigh, shin, upper, fore, shoulder, elbow, hip, knee, ankle, hand, shoe, delt,
+        thighMat, shinMat, upperMat, foreMat, shoulderMat, elbowMat, hipMat, kneeMat, ankleMat, handMat, deltMat,
       };
     }
 
     this.joints = {};
     this.glow = 0;
     this.active = [];
-  }
-
-  skinMesh(obj, name) {
-    const material = this.skin.clone();
-    material.userData.baseColor = this.skin.color.clone();
-    obj.material = material;
-    this.skinParts.push(material);
-    if (name) this.partMeshes[name] = obj;
-    return obj;
-  }
-
-  ownSkin(node) {
-    node.traverse((child) => {
-      if (!child.isMesh || child.material !== this.skin) return;
-      const material = this.skin.clone();
-      material.userData.baseColor = this.skin.color.clone();
-      child.material = material;
-      this.skinParts.push(material);
-    });
   }
 
   buildTrunk() {
@@ -283,49 +270,91 @@ export class Mannequin {
       { y: 0.04, rx: 0.150, rz: 0.112, z: 0.000 },
       { y: 0.12, rx: 0.132, rz: 0.100, z: 0.010 },
       { y: 0.20, rx: 0.128, rz: 0.098, z: 0.014 },
-      { y: 0.28, rx: 0.146, rz: 0.110, z: 0.022 },
-      { y: 0.36, rx: 0.168, rz: 0.120, z: 0.030 },
-      { y: 0.43, rx: 0.186, rz: 0.112, z: 0.018 },
-      { y: 0.48, rx: 0.198, rz: 0.100, z: 0.006 },
+      { y: 0.28, rx: 0.146, rz: 0.118, z: 0.014 },
+      { y: 0.36, rx: 0.168, rz: 0.130, z: 0.017 },
+      { y: 0.43, rx: 0.186, rz: 0.125, z: 0.006 },
+      { y: 0.48, rx: 0.194, rz: 0.112, z: -0.003 },
       { y: 0.52, rx: 0.118, rz: 0.078, z: 0.000 },
     ], 36);
   }
 
   buildHead() {
     const g = new THREE.Group();
-    const skull = sphere(0.102, this.skin, 0.94, 1.14, 1.02);
-    skull.position.y = 0.018;
-    const jaw = sphere(0.068, this.skin, 0.96, 0.72, 0.92);
-    jaw.position.set(0, -0.052, 0.018);
-    const earL = sphere(0.020, this.skin, 0.42, 1, 0.7);
-    earL.position.set(-0.094, 0.0, 0);
-    const earR = sphere(0.020, this.skin, 0.42, 1, 0.7);
-    earR.position.set(0.094, 0.0, 0);
-    g.add(skull, jaw, earL, earR);
-    this.ownSkin(g);
+    const skull = sphere(0.104, this.headMat, 0.94, 1.16, 1.00);
+    skull.position.y = 0.012;
+    const jaw = sphere(0.066, this.headMat, 0.94, 0.70, 0.90);
+    jaw.position.set(0, -0.054, 0.012);
+    g.add(skull, jaw);
     return g;
+  }
+
+  muscleTargets(name) {
+    const L = this.sides.L;
+    const R = this.sides.R;
+    switch (name) {
+      case 'glutes':
+      case 'hips':
+        return [
+          { mat: L.hipMat, color: TEAL },
+          { mat: R.hipMat, color: TEAL },
+          { mat: this.trunkMat, color: TEAL, amount: 0.55 },
+        ];
+      case 'hamstrings':
+        return [
+          { mat: L.thighMat, color: TEAL },
+          { mat: R.thighMat, color: TEAL },
+        ];
+      case 'quads':
+        return [
+          { mat: L.thighMat, color: CORAL },
+          { mat: R.thighMat, color: CORAL },
+          { mat: L.kneeMat, color: CORAL, amount: 0.45 },
+          { mat: R.kneeMat, color: CORAL, amount: 0.45 },
+        ];
+      case 'calves':
+        return [
+          { mat: L.shinMat, color: CORAL },
+          { mat: R.shinMat, color: CORAL },
+        ];
+      case 'lats':
+      case 'back':
+      case 'core':
+      case 'obliques':
+        return [{ mat: this.trunkMat, color: TEAL }];
+      case 'chest':
+        return [{ mat: this.trunkMat, color: CORAL }];
+      case 'shoulders':
+        return [
+          { mat: L.deltMat, color: CORAL },
+          { mat: R.deltMat, color: CORAL },
+          { mat: L.shoulderMat, color: CORAL },
+          { mat: R.shoulderMat, color: CORAL },
+        ];
+      case 'rear-delts':
+        return [
+          { mat: L.deltMat, color: CORAL },
+          { mat: R.deltMat, color: CORAL },
+        ];
+      case 'triceps':
+        return [
+          { mat: L.upperMat, color: CORAL },
+          { mat: R.upperMat, color: CORAL },
+        ];
+      default:
+        return [];
+    }
   }
 
   setMuscles(names, glow) {
     this.active = names;
     this.glow = glow;
-    for (const material of this.skinParts) {
-      material.color.copy(material.userData.baseColor);
-      material.emissive.setRGB(0, 0, 0);
-      material.emissiveIntensity = 0;
-    }
-    const amount = 0.16 + glow * 0.18;
+    for (const mat of this.partMats) resetSkin(mat);
+    resetSkin(this.skin);
+    resetSkin(this.skinDeep, true);
+    const amount = 0.18 + glow * 0.16;
     for (const name of names) {
-      const parts = MUSCLE_PARTS[name];
-      const tint = MUSCLE_TINT[name];
-      if (!parts || !tint) continue;
-      for (const part of parts) {
-        const obj = this.partMeshes[part];
-        if (!obj) continue;
-        const material = obj.material;
-        material.color.copy(material.userData.baseColor).lerp(tint, amount);
-        material.emissive.copy(tint);
-        material.emissiveIntensity = 0.08 + glow * 0.16;
+      for (const target of this.muscleTargets(name)) {
+        tintSkin(target.mat, target.color, amount * (target.amount ?? 1));
       }
     }
   }
@@ -368,11 +397,7 @@ export class Mannequin {
     this.neck.position.set(neckPos.x, neckPos.y, neckPos.z);
     this.neck.quaternion.copy(orient);
 
-    const shift = pose.headShift || { x: 0, y: 0, z: 0 };
-    const headPos = add(add(neckBase, mul(spineUp, 0.15)), shift);
-    this.neck.position.x += (shift.x || 0) * 0.45;
-    this.neck.position.y += (shift.y || 0) * 0.45;
-    this.neck.position.z += (shift.z || 0) * 0.45;
+    const headPos = add(neckBase, mul(spineUp, 0.15));
     const headQ = orient.clone().multiply(
       new THREE.Quaternion().setFromEuler(new THREE.Euler(headPitch, headYaw, 0, 'XYZ')),
     );
@@ -389,7 +414,9 @@ export class Mannequin {
       const foot = pose.feet[side];
       const ankle = { x: foot.x, y: foot.y + BODY.ankleH, z: foot.z };
       const kneePole = pose.kneePole?.[side] || add(hip, rotY({ x: s.sign * 0.05, y: -0.1, z: 0.45 }));
-      const leg = solveTwoBone(hip, ankle, kneePole, BODY.thigh, BODY.shin);
+      const leg = pose.straightKnee?.[side]
+        ? solveStraight(hip, ankle, BODY.thigh, BODY.shin)
+        : solveTwoBone(hip, ankle, kneePole, BODY.thigh, BODY.shin);
 
       const handT = pose.hands[side];
       const elbowPole = pose.elbowPole?.[side] || add(shoulder, rotY({ x: s.sign * 0.35, y: -0.1, z: -0.25 }));
