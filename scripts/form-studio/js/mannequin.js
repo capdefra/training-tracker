@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { add, mix, mul, norm, sub } from './math.js';
+import { add, mul, norm, sub } from './math.js';
 import { solveTwoBone } from './ik.js';
 
 export const BODY = {
@@ -18,7 +18,38 @@ const SKIN = 0xc5ced6;
 const SKIN_DEEP = 0xa8b3be;
 const SHOE = 0x2c3440;
 const SOLE = 0x6a7582;
-const HAIR = 0x5a6470;
+const HIGHLIGHT_TEAL = new THREE.Color(0x3ecf8e);
+const HIGHLIGHT_CORAL = new THREE.Color(0xff8f78);
+const MUSCLE_PARTS = {
+  glutes: ['Lhip', 'Rhip', 'trunk'],
+  hamstrings: ['Lthigh', 'Rthigh'],
+  quads: ['Lthigh', 'Rthigh', 'Lknee', 'Rknee'],
+  calves: ['Lshin', 'Rshin'],
+  lats: ['trunk'],
+  back: ['trunk'],
+  shoulders: ['Ldelt', 'Rdelt', 'Lshoulder', 'Rshoulder'],
+  'rear-delts': ['Ldelt', 'Rdelt'],
+  triceps: ['Lupper', 'Rupper'],
+  core: ['trunk'],
+  obliques: ['trunk'],
+  chest: ['trunk'],
+  hips: ['Lhip', 'Rhip'],
+};
+const MUSCLE_TINT = {
+  glutes: HIGHLIGHT_TEAL,
+  hamstrings: HIGHLIGHT_TEAL,
+  quads: HIGHLIGHT_CORAL,
+  calves: HIGHLIGHT_CORAL,
+  lats: HIGHLIGHT_TEAL,
+  back: HIGHLIGHT_TEAL,
+  shoulders: HIGHLIGHT_CORAL,
+  'rear-delts': HIGHLIGHT_CORAL,
+  triceps: HIGHLIGHT_CORAL,
+  core: HIGHLIGHT_TEAL,
+  obliques: HIGHLIGHT_TEAL,
+  chest: HIGHLIGHT_CORAL,
+  hips: HIGHLIGHT_TEAL,
+};
 
 function matte(color, extras = {}) {
   return new THREE.MeshStandardMaterial({
@@ -157,19 +188,6 @@ function makeShoe(material, soleMat) {
   return g;
 }
 
-function muscleMat(color) {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.4,
-    metalness: 0.04,
-    emissive: color,
-    emissiveIntensity: 0.18,
-    transparent: true,
-    opacity: 0.0,
-    depthWrite: false,
-  });
-}
-
 export class Mannequin {
   constructor() {
     this.root = new THREE.Group();
@@ -177,53 +195,55 @@ export class Mannequin {
     this.skinDeep = physical(SKIN_DEEP);
     this.shoeMat = matte(SHOE, { roughness: 0.62 });
     this.soleMat = matte(SOLE, { roughness: 0.7 });
-    this.hairMat = matte(HAIR, { roughness: 0.7 });
+    this.skinParts = [];
+    this.partMeshes = {};
 
-    this.trunk = mesh(this.buildTrunk(), this.skin);
-    this.neck = mesh(new THREE.CapsuleGeometry(0.046, 0.08, 6, 16), this.skin);
+    this.trunk = this.skinMesh(mesh(this.buildTrunk(), this.skin), 'trunk');
+    this.neck = this.skinMesh(mesh(new THREE.CapsuleGeometry(0.046, 0.08, 6, 16), this.skin), 'neck');
     this.head = this.buildHead();
     this.root.add(this.trunk, this.neck, this.head);
 
     this.sides = {};
     for (const side of ['L', 'R']) {
       const sign = side === 'L' ? -1 : 1;
-      const thigh = mesh(limbGeometry(BODY.thigh, [
+      const thigh = this.skinMesh(mesh(limbGeometry(BODY.thigh, [
         { t: 0, rx: 0.078, rz: 0.082 },
         { t: 0.18, rx: 0.086, rz: 0.09 },
         { t: 0.45, rx: 0.08, rz: 0.078 },
         { t: 0.78, rx: 0.062, rz: 0.06 },
         { t: 1, rx: 0.052, rz: 0.05 },
-      ]), this.skin);
+      ]), this.skin), `${side}thigh`);
       thigh.userData.restLength = BODY.thigh;
-      const shin = mesh(limbGeometry(BODY.shin, [
+      const shin = this.skinMesh(mesh(limbGeometry(BODY.shin, [
         { t: 0, rx: 0.05, rz: 0.05 },
         { t: 0.22, rx: 0.058, rz: 0.062, z: -0.006 },
         { t: 0.55, rx: 0.046, rz: 0.044 },
         { t: 1, rx: 0.034, rz: 0.034 },
-      ]), this.skin);
+      ]), this.skin), `${side}shin`);
       shin.userData.restLength = BODY.shin;
-      const upper = mesh(limbGeometry(BODY.upperArm, [
+      const upper = this.skinMesh(mesh(limbGeometry(BODY.upperArm, [
         { t: 0, rx: 0.05, rz: 0.052 },
         { t: 0.22, rx: 0.052, rz: 0.05 },
         { t: 0.7, rx: 0.04, rz: 0.04 },
         { t: 1, rx: 0.034, rz: 0.034 },
-      ]), this.skin);
+      ]), this.skin), `${side}upper`);
       upper.userData.restLength = BODY.upperArm;
-      const fore = mesh(limbGeometry(BODY.forearm, [
+      const fore = this.skinMesh(mesh(limbGeometry(BODY.forearm, [
         { t: 0, rx: 0.036, rz: 0.034 },
         { t: 0.28, rx: 0.038, rz: 0.034 },
         { t: 1, rx: 0.026, rz: 0.024 },
-      ]), this.skin);
+      ]), this.skin), `${side}fore`);
       fore.userData.restLength = BODY.forearm;
 
-      const shoulder = sphere(0.068, this.skin, 1.18, 0.98, 1.08);
-      const elbow = sphere(0.040, this.skin);
-      const hip = sphere(0.078, this.skin, 1.08, 0.95, 1.05);
-      const knee = sphere(0.054, this.skin, 1.05, 0.95, 1.08);
-      const ankle = sphere(0.036, this.skin);
+      const shoulder = this.skinMesh(sphere(0.068, this.skin, 1.18, 0.98, 1.08), `${side}shoulder`);
+      const elbow = this.skinMesh(sphere(0.040, this.skin), `${side}elbow`);
+      const hip = this.skinMesh(sphere(0.078, this.skin, 1.08, 0.95, 1.05), `${side}hip`);
+      const knee = this.skinMesh(sphere(0.054, this.skin, 1.05, 0.95, 1.08), `${side}knee`);
+      const ankle = this.skinMesh(sphere(0.036, this.skin), `${side}ankle`);
       const hand = makeHand(this.skin, side);
+      this.ownSkin(hand);
       const shoe = makeShoe(this.shoeMat, this.soleMat);
-      const delt = sphere(0.064, this.skin, 1.22, 0.88, 1.08);
+      const delt = this.skinMesh(sphere(0.064, this.skin, 1.22, 0.88, 1.08), `${side}delt`);
 
       this.root.add(thigh, shin, upper, fore, shoulder, elbow, hip, knee, ankle, hand, shoe, delt);
       this.sides[side] = {
@@ -231,10 +251,28 @@ export class Mannequin {
       };
     }
 
-    this.muscles = this.buildMuscles();
     this.joints = {};
     this.glow = 0;
     this.active = [];
+  }
+
+  skinMesh(obj, name) {
+    const material = this.skin.clone();
+    material.userData.baseColor = this.skin.color.clone();
+    obj.material = material;
+    this.skinParts.push(material);
+    if (name) this.partMeshes[name] = obj;
+    return obj;
+  }
+
+  ownSkin(node) {
+    node.traverse((child) => {
+      if (!child.isMesh || child.material !== this.skin) return;
+      const material = this.skin.clone();
+      material.userData.baseColor = this.skin.color.clone();
+      child.material = material;
+      this.skinParts.push(material);
+    });
   }
 
   buildTrunk() {
@@ -259,99 +297,36 @@ export class Mannequin {
     skull.position.y = 0.018;
     const jaw = sphere(0.068, this.skin, 0.96, 0.72, 0.92);
     jaw.position.set(0, -0.052, 0.018);
-    const nose = sphere(0.016, this.skin, 0.7, 1.05, 1.15);
-    nose.position.set(0, -0.008, 0.098);
-    const hair = sphere(0.100, this.hairMat, 0.96, 0.55, 1.00);
-    hair.position.set(0, 0.062, -0.012);
     const earL = sphere(0.020, this.skin, 0.42, 1, 0.7);
     earL.position.set(-0.094, 0.0, 0);
     const earR = sphere(0.020, this.skin, 0.42, 1, 0.7);
     earR.position.set(0.094, 0.0, 0);
-    g.add(skull, jaw, nose, hair, earL, earR);
+    g.add(skull, jaw, earL, earR);
+    this.ownSkin(g);
     return g;
-  }
-
-  buildMuscles() {
-    const groups = {};
-    const addGroup = (name, color, builders) => {
-      const g = new THREE.Group();
-      const material = muscleMat(color);
-      for (const meshPart of builders(material)) g.add(meshPart);
-      g.userData.material = material;
-      g.visible = false;
-      this.root.add(g);
-      groups[name] = g;
-    };
-
-    const teal = 0x3ecf8e;
-    const coral = 0xff8f78;
-
-    addGroup('glutes', teal, (m) => {
-      const a = sphere(0.07, m, 1.15, 0.85, 0.7);
-      const b = sphere(0.07, m, 1.15, 0.85, 0.7);
-      a.position.set(-0.07, 0, 0);
-      b.position.set(0.07, 0, 0);
-      return [a, b];
-    });
-    addGroup('hamstrings', teal, (m) => [
-      mesh(new THREE.CapsuleGeometry(0.038, 0.22, 4, 10), m),
-      mesh(new THREE.CapsuleGeometry(0.038, 0.22, 4, 10), m),
-    ]);
-    addGroup('quads', coral, (m) => [
-      mesh(new THREE.CapsuleGeometry(0.042, 0.24, 4, 10), m),
-      mesh(new THREE.CapsuleGeometry(0.042, 0.24, 4, 10), m),
-    ]);
-    addGroup('calves', coral, (m) => [
-      mesh(new THREE.CapsuleGeometry(0.032, 0.16, 4, 10), m),
-      mesh(new THREE.CapsuleGeometry(0.032, 0.16, 4, 10), m),
-    ]);
-    addGroup('lats', teal, (m) => {
-      const a = sphere(0.08, m, 0.7, 1.3, 0.45);
-      const b = sphere(0.08, m, 0.7, 1.3, 0.45);
-      a.position.set(-0.1, 0, 0);
-      b.position.set(0.1, 0, 0);
-      return [a, b];
-    });
-    addGroup('back', teal, (m) => {
-      const a = sphere(0.09, m, 1.4, 0.7, 0.4);
-      return [a];
-    });
-    addGroup('shoulders', coral, (m) => {
-      const a = sphere(0.055, m, 1.15, 0.8, 1.05);
-      const b = sphere(0.055, m, 1.15, 0.8, 1.05);
-      return [a, b];
-    });
-    addGroup('rear-delts', coral, (m) => {
-      const a = sphere(0.045, m, 1.0, 0.75, 0.8);
-      const b = sphere(0.045, m, 1.0, 0.75, 0.8);
-      return [a, b];
-    });
-    addGroup('triceps', coral, (m) => [
-      mesh(new THREE.CapsuleGeometry(0.028, 0.16, 4, 10), m),
-      mesh(new THREE.CapsuleGeometry(0.028, 0.16, 4, 10), m),
-    ]);
-    addGroup('core', teal, (m) => [sphere(0.08, m, 1.15, 1.2, 0.45)]);
-    addGroup('obliques', teal, (m) => {
-      const a = sphere(0.05, m, 0.55, 1.2, 0.7);
-      const b = sphere(0.05, m, 0.55, 1.2, 0.7);
-      a.position.set(-0.12, 0, 0);
-      b.position.set(0.12, 0, 0);
-      return [a, b];
-    });
-    addGroup('chest', coral, (m) => [sphere(0.07, m, 1.5, 0.7, 0.45)]);
-    addGroup('hips', teal, (m) => [sphere(0.06, m, 1.3, 0.7, 0.8)]);
-    return groups;
   }
 
   setMuscles(names, glow) {
     this.active = names;
     this.glow = glow;
-    for (const [name, group] of Object.entries(this.muscles)) {
-      const on = names.includes(name);
-      const mat = group.userData.material;
-      mat.opacity = on ? 0.38 + glow * 0.42 : 0;
-      mat.emissiveIntensity = on ? 0.28 + glow * 0.7 : 0;
-      group.visible = on;
+    for (const material of this.skinParts) {
+      material.color.copy(material.userData.baseColor);
+      material.emissive.setRGB(0, 0, 0);
+      material.emissiveIntensity = 0;
+    }
+    const amount = 0.16 + glow * 0.18;
+    for (const name of names) {
+      const parts = MUSCLE_PARTS[name];
+      const tint = MUSCLE_TINT[name];
+      if (!parts || !tint) continue;
+      for (const part of parts) {
+        const obj = this.partMeshes[part];
+        if (!obj) continue;
+        const material = obj.material;
+        material.color.copy(material.userData.baseColor).lerp(tint, amount);
+        material.emissive.copy(tint);
+        material.emissiveIntensity = 0.08 + glow * 0.16;
+      }
     }
   }
 
@@ -393,7 +368,11 @@ export class Mannequin {
     this.neck.position.set(neckPos.x, neckPos.y, neckPos.z);
     this.neck.quaternion.copy(orient);
 
-    const headPos = add(neckBase, mul(spineUp, 0.15));
+    const shift = pose.headShift || { x: 0, y: 0, z: 0 };
+    const headPos = add(add(neckBase, mul(spineUp, 0.15)), shift);
+    this.neck.position.x += (shift.x || 0) * 0.45;
+    this.neck.position.y += (shift.y || 0) * 0.45;
+    this.neck.position.z += (shift.z || 0) * 0.45;
     const headQ = orient.clone().multiply(
       new THREE.Quaternion().setFromEuler(new THREE.Euler(headPitch, headYaw, 0, 'XYZ')),
     );
@@ -447,77 +426,8 @@ export class Mannequin {
       joints[`${side}Foot`] = foot;
     }
 
-    this.placeMuscles(joints);
     this.joints = joints;
     return joints;
-  }
-
-  placeMuscles(j) {
-    const g = this.muscles;
-    const put = (obj, p) => obj.position.set(p.x, p.y, p.z);
-    if (g.glutes.visible) {
-      g.glutes.position.copy(this.trunk.position);
-      g.glutes.quaternion.copy(this.trunk.quaternion);
-      g.glutes.children[0].position.set(-0.07, -0.04, -0.10);
-      g.glutes.children[1].position.set(0.07, -0.04, -0.10);
-    }
-    if (g.hamstrings.visible) {
-      placeAlong(g.hamstrings.children[0], mix(j.LHip, j.LKnee, 0.15), mix(j.LHip, j.LKnee, 0.85));
-      placeAlong(g.hamstrings.children[1], mix(j.RHip, j.RKnee, 0.15), mix(j.RHip, j.RKnee, 0.85));
-      g.hamstrings.children[0].translateZ(-0.03);
-      g.hamstrings.children[1].translateZ(-0.03);
-    }
-    if (g.quads.visible) {
-      placeAlong(g.quads.children[0], mix(j.LHip, j.LKnee, 0.12), mix(j.LHip, j.LKnee, 0.88));
-      placeAlong(g.quads.children[1], mix(j.RHip, j.RKnee, 0.12), mix(j.RHip, j.RKnee, 0.88));
-    }
-    if (g.calves.visible) {
-      placeAlong(g.calves.children[0], mix(j.LKnee, j.LAnkle, 0.15), mix(j.LKnee, j.LAnkle, 0.7));
-      placeAlong(g.calves.children[1], mix(j.RKnee, j.RAnkle, 0.15), mix(j.RKnee, j.RAnkle, 0.7));
-    }
-    if (g.lats.visible) {
-      g.lats.position.copy(this.trunk.position);
-      g.lats.quaternion.copy(this.trunk.quaternion);
-      g.lats.children[0].position.set(-0.11, 0.34, -0.09);
-      g.lats.children[1].position.set(0.11, 0.34, -0.09);
-    }
-    if (g.back.visible) {
-      g.back.position.copy(this.trunk.position);
-      g.back.quaternion.copy(this.trunk.quaternion);
-      g.back.children[0].position.set(0, 0.38, -0.10);
-    }
-    if (g.shoulders.visible) {
-      put(g.shoulders.children[0], j.LShoulder);
-      put(g.shoulders.children[1], j.RShoulder);
-    }
-    if (g['rear-delts'].visible) {
-      put(g['rear-delts'].children[0], add(j.LShoulder, { x: 0, y: 0, z: -0.03 }));
-      put(g['rear-delts'].children[1], add(j.RShoulder, { x: 0, y: 0, z: -0.03 }));
-    }
-    if (g.triceps.visible) {
-      placeAlong(g.triceps.children[0], mix(j.LShoulder, j.LElbow, 0.2), mix(j.LShoulder, j.LElbow, 0.85));
-      placeAlong(g.triceps.children[1], mix(j.RShoulder, j.RElbow, 0.2), mix(j.RShoulder, j.RElbow, 0.85));
-    }
-    if (g.core.visible) {
-      g.core.position.copy(this.trunk.position);
-      g.core.quaternion.copy(this.trunk.quaternion);
-      g.core.children[0].position.set(0, 0.22, 0.10);
-    }
-    if (g.obliques.visible) {
-      g.obliques.position.copy(this.trunk.position);
-      g.obliques.quaternion.copy(this.trunk.quaternion);
-      g.obliques.children[0].position.set(-0.12, 0.22, 0.02);
-      g.obliques.children[1].position.set(0.12, 0.22, 0.02);
-    }
-    if (g.chest.visible) {
-      g.chest.position.copy(this.trunk.position);
-      g.chest.quaternion.copy(this.trunk.quaternion);
-      g.chest.children[0].position.set(0, 0.38, 0.11);
-    }
-    if (g.hips.visible) {
-      g.hips.position.copy(this.trunk.position);
-      g.hips.quaternion.copy(this.trunk.quaternion);
-    }
   }
 
   bounds() {

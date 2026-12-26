@@ -45,6 +45,7 @@ function pose(extras = {}) {
     chestYaw: extras.chestYaw ?? 0,
     headPitch: extras.headPitch ?? -0.02,
     headYaw: extras.headYaw ?? 0,
+    headShift: extras.headShift || null,
     feet: extras.feet || feet(-0.12, 0.04, 0.12, -0.02),
     hands: extras.hands || hangHands(pelvis, yaw),
     grip: extras.grip || { L: 0.18, R: 0.18 },
@@ -132,13 +133,17 @@ addEx({
   camera: { azimuth: 74, elevation: 4, fill: 0.76 },
   pose(t) {
     const b = breath(t);
-    const wallZ = -0.28;
-    const pelvis = v3(0, 0.50 + b * 0.003, wallZ + 0.028);
+    // After ry = PI/2 the 0.10 m slab spans wallZ ± 0.05, so the contact plane
+    // is wallZ + 0.05. The pose lines the occiput, shoulder blades, and glutes
+    // up on one rear plane, and the wall sits just behind that plane.
+    const pelvis = v3(0, 0.50 + b * 0.003, -0.10);
+    const wallZ = pelvis.z - 0.202;
     const yaw = 0.04;
     const ft = feet(-0.13, pelvis.z + 0.42, 0.13, pelvis.z + 0.42);
     const hands = handsAt(-0.10, 0.54, pelvis.z + 0.30, 0.10, 0.54, pelvis.z + 0.30);
     return pose({
-      pelvis, yaw, pitch: -0.08, chestPitch: 0.0, headPitch: -0.16,
+      pelvis, yaw, pitch: -0.11, chestPitch: -0.03, headPitch: 0.06,
+      headShift: { x: 0, y: 0, z: 0.034 },
       feet: ft, hands,
       kneePole: { L: v3(-0.13, 0.50, pelvis.z + 0.72), R: v3(0.13, 0.50, pelvis.z + 0.72) },
       props: { wall: { x: 0, z: wallZ, ry: Math.PI / 2 } },
@@ -185,14 +190,22 @@ addEx({
   camera: { azimuth: 22, elevation: 7, fill: 0.74 },
   pose(t) {
     const d = repAmount(t);
-    const pelvis = v3(lerp(0, 0.30, d), lerp(STAND_Y, 0.58, d), 0.02);
-    const yaw = 0.06;
-    const ft = feet(lerp(-0.14, -0.18, d), 0.02, lerp(0.14, 0.58, d), 0.04);
-    const hands = handsAt(pelvis.x - 0.14, pelvis.y + 0.02, 0.08, pelvis.x + 0.14, pelvis.y + 0.02, 0.08);
+    // Right leg lunges and bends; left leg stays long with the foot flat.
+    // Trailing reach stays inside thigh+shin so the knee does not buckle.
+    const pelvis = v3(lerp(0, 0.30, d), lerp(STAND_Y, 0.58, d), lerp(0.02, -0.05, d));
+    const yaw = 0.04;
+    const ft = feet(
+      lerp(-0.14, -0.42, d), 0.02,
+      lerp(0.14, 0.46, d), 0.10,
+    );
+    const hands = handsAt(pelvis.x - 0.12, pelvis.y + 0.04, 0.10, pelvis.x + 0.16, pelvis.y + 0.02, 0.12);
     return pose({
-      pelvis, yaw, pitch: 0.10,
+      pelvis, yaw, pitch: 0.18, chestPitch: 0.04,
       feet: ft, hands,
-      kneePole: { L: v3(-0.20, 0.42, 0.36), R: v3(lerp(0.16, 0.58, d), 0.34, 0.40) },
+      kneePole: {
+        L: v3(lerp(-0.16, -0.28, d), 0.52, 0.50),
+        R: v3(lerp(0.16, 0.62, d), lerp(0.42, 0.26, d), 0.52),
+      },
       glow: 0.3 + 0.7 * d,
     });
   },
@@ -331,18 +344,20 @@ addEx({
   camera: { azimuth: 58, elevation: 8, fill: 0.74 },
   pose(t) {
     const d = repAmount(t, 0.34, 0.12, 0.36);
-    const pelvis = v3(0, 0.40, -0.22);
-    const hangL = v3(-0.16, 0.28, 0.16);
-    const hangR = v3(0.16, 0.28, 0.16);
-    const rowL = v3(-0.14, 0.54, 0.02);
-    const rowR = v3(0.14, 0.54, 0.02);
+    // Incline pad normal is about (0, 0.91, -0.41). Lift the athlete along that
+    // normal so the chest rests on the pad instead of the pad cutting the back.
+    const pelvis = v3(0, 0.628, -0.324);
+    const hangL = v3(-0.20, 0.24, 0.16);
+    const hangR = v3(0.20, 0.24, 0.16);
+    const rowL = v3(-0.24, 0.64, 0.10);
+    const rowR = v3(0.24, 0.64, 0.10);
     const hands = { L: mix(hangL, rowL, d), R: mix(hangR, rowR, d) };
     return pose({
       pelvis, yaw: 0.0, pitch: 1.15, chestPitch: 0.0, headPitch: 0.15,
-      feet: feet(-0.12, -0.92, 0.12, -0.94),
+      feet: feet(-0.32, -1.04, 0.32, -1.06),
       hands, grip: { L: 0.92, R: 0.92 },
-      kneePole: { L: v3(-0.14, 0.28, -0.52), R: v3(0.14, 0.28, -0.52) },
-      elbowPole: { L: v3(-0.34, 0.36, 0.10), R: v3(0.34, 0.36, 0.10) },
+      kneePole: { L: v3(-0.36, 0.12, -0.56), R: v3(0.36, 0.12, -0.56) },
+      elbowPole: { L: v3(-0.42, 0.42, 0.18), R: v3(0.42, 0.42, 0.18) },
       props: { incline: { x: 0, z: 0.02, ry: 0 }, ...dbPair(hands) },
       glow: 0.25 + 0.75 * d,
     });
@@ -353,7 +368,7 @@ addEx({
   slug: 'standing-calf-raise',
   muscles: ['calves'],
   keys: [0.02, 0.20, 0.45, 0.78],
-  camera: { azimuth: 78, elevation: 2, fill: 0.76 },
+  camera: { azimuth: 78, elevation: 2, fill: 0.90 },
   pose(t) {
     const d = repAmount(t, 0.34, 0.16, 0.30);
     const rise = 0.09 * d;
@@ -423,7 +438,7 @@ addEx({
   slug: 'overhead-triceps-extension',
   muscles: ['triceps'],
   keys: [0.02, 0.20, 0.45, 0.78],
-  camera: { azimuth: 72, elevation: 6, fill: 0.72 },
+  camera: { azimuth: 72, elevation: 6, fill: 0.86 },
   pose(t) {
     const d = repAmount(t, 0.42, 0.08, 0.32);
     const pelvis = v3(0, STAND_Y, 0);
@@ -499,19 +514,20 @@ addEx({
   camera: { azimuth: 58, elevation: 10, fill: 0.74 },
   pose(t) {
     const d = repAmount(t, 0.36, 0.12, 0.34);
-    const pelvis = v3(0, lerp(0.24, 0.54, d), lerp(0.30, 0.40, d));
-    const kb = v3(0.0, pelvis.y + 0.14, pelvis.z + 0.02);
+    const pelvis = v3(0, lerp(0.45, 0.57, d), lerp(0.28, 0.38, d));
+    // Hip crease sits toward the thighs (+Z when supine), not up on the belly.
+    const kb = v3(0.0, pelvis.y + 0.02, pelvis.z + 0.24);
     return pose({
-      pelvis, yaw: 0.0, pitch: lerp(-0.92, -1.55, d), chestPitch: 0,
+      pelvis, yaw: 0.0, pitch: lerp(-0.98, -1.52, d), chestPitch: 0,
       feet: {
-        L: { x: -0.08, y: lerp(0.28, 0.50, d), z: lerp(1.02, 1.20, d), pitch: lerp(0.15, -0.05, d) },
-        R: { x: 0.12, y: 0, z: 0.82 },
+        L: { x: -0.08, y: lerp(0.28, 0.48, d), z: lerp(1.00, 1.16, d), pitch: lerp(0.15, -0.05, d) },
+        R: { x: 0.12, y: 0, z: 0.80 },
       },
-      hands: { L: v3(-0.12, kb.y - 0.02, kb.z), R: v3(0.12, kb.y - 0.02, kb.z) },
-      grip: { L: 0.82, R: 0.82 },
-      kneePole: { L: v3(-0.08, lerp(0.30, 0.52, d), lerp(0.72, 0.86, d)), R: v3(0.14, 0.62, 0.96) },
-      elbowPole: { L: v3(-0.30, 0.42, 0.08), R: v3(0.30, 0.42, 0.08) },
-      props: { bench: { x: 0, y: 0, z: -0.42 }, kb: { x: kb.x, y: kb.y, z: kb.z, rest: true } },
+      hands: { L: v3(-0.07, kb.y + 0.07, kb.z), R: v3(0.07, kb.y + 0.07, kb.z) },
+      grip: { L: 0.9, R: 0.9 },
+      kneePole: { L: v3(-0.08, lerp(0.30, 0.52, d), lerp(0.72, 0.86, d)), R: v3(0.14, 0.62, 0.94) },
+      elbowPole: { L: v3(-0.28, 0.46, 0.16), R: v3(0.28, 0.46, 0.16) },
+      props: { bench: { x: 0, y: 0, z: -0.46 }, kb: { x: kb.x, y: kb.y, z: kb.z, rest: true } },
       glow: 0.3 + 0.7 * d,
     });
   },
@@ -675,21 +691,29 @@ addEx({
     const phase = Math.sin(t * Math.PI * 2);
     const u = Math.abs(phase);
     const dir = phase >= 0 ? 1 : -1;
-    const pelvis = v3(0.30 * phase, lerp(STAND_Y, 0.70, u), 0.02 * u);
-    const stanceX = dir * 0.34;
-    const trailX = dir * -0.06;
+    const pelvis = v3(0.28 * phase, lerp(STAND_Y, 0.64, u), -0.05 * u);
+    const stanceX = dir * 0.36;
+    const trail = {
+      x: dir * 0.02,
+      y: 0.22 * u,
+      z: -0.34 * u,
+      pitch: 0.45 * u,
+    };
+    const reach = dir * -0.28;
     return pose({
-      pelvis, yaw: 0.08 * dir, pitch: 0.10,
+      pelvis, yaw: 0.10 * dir, pitch: 0.14,
       feet: {
-        L: dir > 0
-          ? { x: trailX, y: 0.10 * u, z: -0.16 * u }
-          : { x: stanceX, y: 0, z: 0.04 },
-        R: dir > 0
-          ? { x: stanceX, y: 0, z: 0.04 }
-          : { x: trailX, y: 0.10 * u, z: -0.16 * u },
+        L: dir > 0 ? trail : { x: stanceX, y: 0, z: 0.05 },
+        R: dir > 0 ? { x: stanceX, y: 0, z: 0.05 } : trail,
       },
-      hands: hangHands(pelvis, 0.08 * dir, 0.08),
-      kneePole: { L: v3(-0.2, 0.36, 0.42), R: v3(0.2, 0.36, 0.42) },
+      hands: {
+        L: v3(pelvis.x + (dir > 0 ? reach - 0.06 : -0.16), pelvis.y + (dir > 0 ? 0.22 : -0.08) * u - 0.02, 0.18 + 0.16 * u),
+        R: v3(pelvis.x + (dir < 0 ? reach + 0.06 : 0.16), pelvis.y + (dir < 0 ? 0.22 : -0.08) * u - 0.02, 0.18 + 0.16 * u),
+      },
+      kneePole: {
+        L: v3(dir > 0 ? -0.02 : stanceX - 0.04, 0.32, 0.46),
+        R: v3(dir < 0 ? 0.02 : stanceX + 0.04, 0.32, 0.46),
+      },
       glow: 0.4 + 0.5 * u,
     });
   },
@@ -721,27 +745,30 @@ addEx({
   slug: 'standing-woodchop',
   muscles: ['core', 'obliques', 'shoulders'],
   keys: [0.0, 0.25, 0.5, 0.75],
-  camera: { azimuth: 32, elevation: 8, fill: 0.74 },
+  camera: { azimuth: 18, elevation: 8, fill: 0.74 },
   pose(t) {
     const high = cycle(t);
     const low = 1 - high;
-    const twist = lerp(-0.55, 0.70, low);
-    const pelvis = v3(0, STAND_Y - 0.05 * low, 0);
-    const handsHigh = handsAt(0.18, 1.38, 0.22, 0.26, 1.34, 0.18);
-    const handsLow = handsAt(-0.30, 0.70, 0.20, -0.22, 0.68, 0.16);
+    const twist = lerp(-0.36, 0.22, low);
+    const pelvis = v3(0, STAND_Y - 0.04 * low, 0);
+    const handsHigh = handsAt(0.12, 1.40, 0.34, 0.20, 1.36, 0.32);
+    const handsLow = handsAt(-0.16, 0.80, 0.46, -0.06, 0.78, 0.44);
     const hands = {
       L: mix(handsHigh.L, handsLow.L, low),
       R: mix(handsHigh.R, handsLow.R, low),
     };
     return pose({
-      pelvis, yaw: 0.08, pitch: 0.06 + 0.12 * low, chestYaw: twist, headYaw: twist * 0.5,
+      pelvis, yaw: 0.06, pitch: 0.05 + 0.08 * low, chestYaw: twist, headYaw: twist * 0.45,
       feet: {
         L: { x: -0.16, y: 0, z: 0.06, yaw: 0.1 },
-        R: { x: 0.16, y: 0, z: -0.02, yaw: 0.15 + low * 0.9 },
+        R: { x: 0.16, y: 0, z: -0.02, yaw: 0.15 + low * 0.7 },
       },
       hands, grip: { L: 0.95, R: 0.95 },
       kneePole: frontPoles(),
-      elbowPole: { L: v3(-0.22, 1.10, 0.08), R: v3(0.28, 1.10, 0.04) },
+      elbowPole: {
+        L: v3(-0.28, lerp(1.22, 0.92, low), 0.42),
+        R: v3(0.24, lerp(1.18, 0.90, low), 0.44),
+      },
       props: { dbL: { x: (hands.L.x + hands.R.x) / 2, y: (hands.L.y + hands.R.y) / 2, z: (hands.L.z + hands.R.z) / 2, rz: 0.85 } },
       glow: 0.35 + 0.55 * low,
     });
