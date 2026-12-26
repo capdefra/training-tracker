@@ -1,0 +1,10 @@
+{
+  "name": "training-tracker-form-studio",
+  "private": true,
+  "type": "module",
+  "description": "Offline Three.js renderer for the illustrated form-demo clips.",
+  "dependencies": {
+    "playwright-core": "1.49.1",
+    "three": "0.172.0"
+  }
+}
