@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { add, mix, mul, norm, sub } from './math.js';
-import { solveTwoBone } from './ik.js';
+import { add, mul, norm, sub } from './math.js';
+import { solveStraight, solveTwoBone } from './ik.js';
 
 export const BODY = {
   height: 1.78,
@@ -18,7 +18,10 @@ const SKIN = 0xc5ced6;
 const SKIN_DEEP = 0xa8b3be;
 const SHOE = 0x2c3440;
 const SOLE = 0x6a7582;
-const HAIR = 0x5a6470;
+const TEAL = new THREE.Color(0x3ecf8e);
+const CORAL = new THREE.Color(0xff8f78);
+const SKIN_COLOR = new THREE.Color(SKIN);
+const SKIN_DEEP_COLOR = new THREE.Color(SKIN_DEEP);
 
 function matte(color, extras = {}) {
   return new THREE.MeshStandardMaterial({
@@ -39,6 +42,8 @@ function physical(color) {
     sheen: 0.22,
     sheenColor: new THREE.Color(0xc5ced8),
     sheenRoughness: 0.55,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
   });
 }
 
@@ -103,6 +108,7 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _tint = new THREE.Color();
 
 function placeAlong(obj, from, to) {
   _a.set(from.x, from.y, from.z);
@@ -157,17 +163,17 @@ function makeShoe(material, soleMat) {
   return g;
 }
 
-function muscleMat(color) {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.4,
-    metalness: 0.04,
-    emissive: color,
-    emissiveIntensity: 0.18,
-    transparent: true,
-    opacity: 0.0,
-    depthWrite: false,
-  });
+function resetSkin(material, deep = false) {
+  material.color.copy(deep ? SKIN_DEEP_COLOR : SKIN_COLOR);
+  material.emissive.setHex(0x000000);
+  material.emissiveIntensity = 0;
+}
+
+function tintSkin(material, highlight, amount) {
+  _tint.copy(material.color).lerp(highlight, amount);
+  material.color.copy(_tint);
+  material.emissive.copy(highlight);
+  material.emissiveIntensity = Math.max(material.emissiveIntensity, 0.10 + amount * 0.28);
 }
 
 export class Mannequin {
@@ -177,61 +183,80 @@ export class Mannequin {
     this.skinDeep = physical(SKIN_DEEP);
     this.shoeMat = matte(SHOE, { roughness: 0.62 });
     this.soleMat = matte(SOLE, { roughness: 0.7 });
-    this.hairMat = matte(HAIR, { roughness: 0.7 });
 
-    this.trunk = mesh(this.buildTrunk(), this.skin);
-    this.neck = mesh(new THREE.CapsuleGeometry(0.046, 0.08, 6, 16), this.skin);
+    this.trunkMat = physical(SKIN);
+    this.neckMat = physical(SKIN);
+    this.headMat = physical(SKIN);
+    this.trunk = mesh(this.buildTrunk(), this.trunkMat);
+    this.neck = mesh(new THREE.CapsuleGeometry(0.046, 0.08, 6, 16), this.neckMat);
     this.head = this.buildHead();
     this.root.add(this.trunk, this.neck, this.head);
 
     this.sides = {};
+    this.partMats = [this.trunkMat, this.neckMat, this.headMat];
     for (const side of ['L', 'R']) {
       const sign = side === 'L' ? -1 : 1;
+      const thighMat = physical(SKIN);
+      const shinMat = physical(SKIN);
+      const upperMat = physical(SKIN);
+      const foreMat = physical(SKIN);
+      const shoulderMat = physical(SKIN);
+      const elbowMat = physical(SKIN);
+      const hipMat = physical(SKIN);
+      const kneeMat = physical(SKIN);
+      const ankleMat = physical(SKIN);
+      const handMat = physical(SKIN);
+      const deltMat = physical(SKIN);
+      this.partMats.push(
+        thighMat, shinMat, upperMat, foreMat, shoulderMat, elbowMat,
+        hipMat, kneeMat, ankleMat, handMat, deltMat,
+      );
+
       const thigh = mesh(limbGeometry(BODY.thigh, [
         { t: 0, rx: 0.078, rz: 0.082 },
         { t: 0.18, rx: 0.086, rz: 0.09 },
         { t: 0.45, rx: 0.08, rz: 0.078 },
         { t: 0.78, rx: 0.062, rz: 0.06 },
         { t: 1, rx: 0.052, rz: 0.05 },
-      ]), this.skin);
+      ]), thighMat);
       thigh.userData.restLength = BODY.thigh;
       const shin = mesh(limbGeometry(BODY.shin, [
         { t: 0, rx: 0.05, rz: 0.05 },
         { t: 0.22, rx: 0.058, rz: 0.062, z: -0.006 },
         { t: 0.55, rx: 0.046, rz: 0.044 },
         { t: 1, rx: 0.034, rz: 0.034 },
-      ]), this.skin);
+      ]), shinMat);
       shin.userData.restLength = BODY.shin;
       const upper = mesh(limbGeometry(BODY.upperArm, [
         { t: 0, rx: 0.05, rz: 0.052 },
         { t: 0.22, rx: 0.052, rz: 0.05 },
         { t: 0.7, rx: 0.04, rz: 0.04 },
         { t: 1, rx: 0.034, rz: 0.034 },
-      ]), this.skin);
+      ]), upperMat);
       upper.userData.restLength = BODY.upperArm;
       const fore = mesh(limbGeometry(BODY.forearm, [
         { t: 0, rx: 0.036, rz: 0.034 },
         { t: 0.28, rx: 0.038, rz: 0.034 },
         { t: 1, rx: 0.026, rz: 0.024 },
-      ]), this.skin);
+      ]), foreMat);
       fore.userData.restLength = BODY.forearm;
 
-      const shoulder = sphere(0.068, this.skin, 1.18, 0.98, 1.08);
-      const elbow = sphere(0.040, this.skin);
-      const hip = sphere(0.078, this.skin, 1.08, 0.95, 1.05);
-      const knee = sphere(0.054, this.skin, 1.05, 0.95, 1.08);
-      const ankle = sphere(0.036, this.skin);
-      const hand = makeHand(this.skin, side);
+      const shoulder = sphere(0.068, shoulderMat, 1.18, 0.98, 1.08);
+      const elbow = sphere(0.040, elbowMat);
+      const hip = sphere(0.078, hipMat, 1.08, 0.95, 1.05);
+      const knee = sphere(0.054, kneeMat, 1.05, 0.95, 1.08);
+      const ankle = sphere(0.036, ankleMat);
+      const hand = makeHand(handMat, side);
       const shoe = makeShoe(this.shoeMat, this.soleMat);
-      const delt = sphere(0.064, this.skin, 1.22, 0.88, 1.08);
+      const delt = sphere(0.064, deltMat, 1.22, 0.88, 1.08);
 
       this.root.add(thigh, shin, upper, fore, shoulder, elbow, hip, knee, ankle, hand, shoe, delt);
       this.sides[side] = {
         sign, thigh, shin, upper, fore, shoulder, elbow, hip, knee, ankle, hand, shoe, delt,
+        thighMat, shinMat, upperMat, foreMat, shoulderMat, elbowMat, hipMat, kneeMat, ankleMat, handMat, deltMat,
       };
     }
 
-    this.muscles = this.buildMuscles();
     this.joints = {};
     this.glow = 0;
     this.active = [];
@@ -245,113 +270,92 @@ export class Mannequin {
       { y: 0.04, rx: 0.150, rz: 0.112, z: 0.000 },
       { y: 0.12, rx: 0.132, rz: 0.100, z: 0.010 },
       { y: 0.20, rx: 0.128, rz: 0.098, z: 0.014 },
-      { y: 0.28, rx: 0.146, rz: 0.110, z: 0.022 },
-      { y: 0.36, rx: 0.168, rz: 0.120, z: 0.030 },
-      { y: 0.43, rx: 0.186, rz: 0.112, z: 0.018 },
-      { y: 0.48, rx: 0.198, rz: 0.100, z: 0.006 },
+      { y: 0.28, rx: 0.146, rz: 0.118, z: 0.014 },
+      { y: 0.36, rx: 0.168, rz: 0.130, z: 0.017 },
+      { y: 0.43, rx: 0.186, rz: 0.125, z: 0.006 },
+      { y: 0.48, rx: 0.194, rz: 0.112, z: -0.003 },
       { y: 0.52, rx: 0.118, rz: 0.078, z: 0.000 },
     ], 36);
   }
 
   buildHead() {
     const g = new THREE.Group();
-    const skull = sphere(0.102, this.skin, 0.94, 1.14, 1.02);
-    skull.position.y = 0.018;
-    const jaw = sphere(0.068, this.skin, 0.96, 0.72, 0.92);
-    jaw.position.set(0, -0.052, 0.018);
-    const nose = sphere(0.016, this.skin, 0.7, 1.05, 1.15);
-    nose.position.set(0, -0.008, 0.098);
-    const hair = sphere(0.100, this.hairMat, 0.96, 0.55, 1.00);
-    hair.position.set(0, 0.062, -0.012);
-    const earL = sphere(0.020, this.skin, 0.42, 1, 0.7);
-    earL.position.set(-0.094, 0.0, 0);
-    const earR = sphere(0.020, this.skin, 0.42, 1, 0.7);
-    earR.position.set(0.094, 0.0, 0);
-    g.add(skull, jaw, nose, hair, earL, earR);
+    const skull = sphere(0.104, this.headMat, 0.94, 1.16, 1.00);
+    skull.position.y = 0.012;
+    const jaw = sphere(0.066, this.headMat, 0.94, 0.70, 0.90);
+    jaw.position.set(0, -0.054, 0.012);
+    g.add(skull, jaw);
     return g;
   }
 
-  buildMuscles() {
-    const groups = {};
-    const addGroup = (name, color, builders) => {
-      const g = new THREE.Group();
-      const material = muscleMat(color);
-      for (const meshPart of builders(material)) g.add(meshPart);
-      g.userData.material = material;
-      g.visible = false;
-      this.root.add(g);
-      groups[name] = g;
-    };
-
-    const teal = 0x3ecf8e;
-    const coral = 0xff8f78;
-
-    addGroup('glutes', teal, (m) => {
-      const a = sphere(0.07, m, 1.15, 0.85, 0.7);
-      const b = sphere(0.07, m, 1.15, 0.85, 0.7);
-      a.position.set(-0.07, 0, 0);
-      b.position.set(0.07, 0, 0);
-      return [a, b];
-    });
-    addGroup('hamstrings', teal, (m) => [
-      mesh(new THREE.CapsuleGeometry(0.038, 0.22, 4, 10), m),
-      mesh(new THREE.CapsuleGeometry(0.038, 0.22, 4, 10), m),
-    ]);
-    addGroup('quads', coral, (m) => [
-      mesh(new THREE.CapsuleGeometry(0.042, 0.24, 4, 10), m),
-      mesh(new THREE.CapsuleGeometry(0.042, 0.24, 4, 10), m),
-    ]);
-    addGroup('calves', coral, (m) => [
-      mesh(new THREE.CapsuleGeometry(0.032, 0.16, 4, 10), m),
-      mesh(new THREE.CapsuleGeometry(0.032, 0.16, 4, 10), m),
-    ]);
-    addGroup('lats', teal, (m) => {
-      const a = sphere(0.08, m, 0.7, 1.3, 0.45);
-      const b = sphere(0.08, m, 0.7, 1.3, 0.45);
-      a.position.set(-0.1, 0, 0);
-      b.position.set(0.1, 0, 0);
-      return [a, b];
-    });
-    addGroup('back', teal, (m) => {
-      const a = sphere(0.09, m, 1.4, 0.7, 0.4);
-      return [a];
-    });
-    addGroup('shoulders', coral, (m) => {
-      const a = sphere(0.055, m, 1.15, 0.8, 1.05);
-      const b = sphere(0.055, m, 1.15, 0.8, 1.05);
-      return [a, b];
-    });
-    addGroup('rear-delts', coral, (m) => {
-      const a = sphere(0.045, m, 1.0, 0.75, 0.8);
-      const b = sphere(0.045, m, 1.0, 0.75, 0.8);
-      return [a, b];
-    });
-    addGroup('triceps', coral, (m) => [
-      mesh(new THREE.CapsuleGeometry(0.028, 0.16, 4, 10), m),
-      mesh(new THREE.CapsuleGeometry(0.028, 0.16, 4, 10), m),
-    ]);
-    addGroup('core', teal, (m) => [sphere(0.08, m, 1.15, 1.2, 0.45)]);
-    addGroup('obliques', teal, (m) => {
-      const a = sphere(0.05, m, 0.55, 1.2, 0.7);
-      const b = sphere(0.05, m, 0.55, 1.2, 0.7);
-      a.position.set(-0.12, 0, 0);
-      b.position.set(0.12, 0, 0);
-      return [a, b];
-    });
-    addGroup('chest', coral, (m) => [sphere(0.07, m, 1.5, 0.7, 0.45)]);
-    addGroup('hips', teal, (m) => [sphere(0.06, m, 1.3, 0.7, 0.8)]);
-    return groups;
+  muscleTargets(name) {
+    const L = this.sides.L;
+    const R = this.sides.R;
+    switch (name) {
+      case 'glutes':
+      case 'hips':
+        return [
+          { mat: L.hipMat, color: TEAL },
+          { mat: R.hipMat, color: TEAL },
+          { mat: this.trunkMat, color: TEAL, amount: 0.55 },
+        ];
+      case 'hamstrings':
+        return [
+          { mat: L.thighMat, color: TEAL },
+          { mat: R.thighMat, color: TEAL },
+        ];
+      case 'quads':
+        return [
+          { mat: L.thighMat, color: CORAL },
+          { mat: R.thighMat, color: CORAL },
+          { mat: L.kneeMat, color: CORAL, amount: 0.45 },
+          { mat: R.kneeMat, color: CORAL, amount: 0.45 },
+        ];
+      case 'calves':
+        return [
+          { mat: L.shinMat, color: CORAL },
+          { mat: R.shinMat, color: CORAL },
+        ];
+      case 'lats':
+      case 'back':
+      case 'core':
+      case 'obliques':
+        return [{ mat: this.trunkMat, color: TEAL }];
+      case 'chest':
+        return [{ mat: this.trunkMat, color: CORAL }];
+      case 'shoulders':
+        return [
+          { mat: L.deltMat, color: CORAL },
+          { mat: R.deltMat, color: CORAL },
+          { mat: L.shoulderMat, color: CORAL },
+          { mat: R.shoulderMat, color: CORAL },
+        ];
+      case 'rear-delts':
+        return [
+          { mat: L.deltMat, color: CORAL },
+          { mat: R.deltMat, color: CORAL },
+        ];
+      case 'triceps':
+        return [
+          { mat: L.upperMat, color: CORAL },
+          { mat: R.upperMat, color: CORAL },
+        ];
+      default:
+        return [];
+    }
   }
 
   setMuscles(names, glow) {
     this.active = names;
     this.glow = glow;
-    for (const [name, group] of Object.entries(this.muscles)) {
-      const on = names.includes(name);
-      const mat = group.userData.material;
-      mat.opacity = on ? 0.38 + glow * 0.42 : 0;
-      mat.emissiveIntensity = on ? 0.28 + glow * 0.7 : 0;
-      group.visible = on;
+    for (const mat of this.partMats) resetSkin(mat);
+    resetSkin(this.skin);
+    resetSkin(this.skinDeep, true);
+    const amount = 0.18 + glow * 0.16;
+    for (const name of names) {
+      for (const target of this.muscleTargets(name)) {
+        tintSkin(target.mat, target.color, amount * (target.amount ?? 1));
+      }
     }
   }
 
@@ -410,7 +414,9 @@ export class Mannequin {
       const foot = pose.feet[side];
       const ankle = { x: foot.x, y: foot.y + BODY.ankleH, z: foot.z };
       const kneePole = pose.kneePole?.[side] || add(hip, rotY({ x: s.sign * 0.05, y: -0.1, z: 0.45 }));
-      const leg = solveTwoBone(hip, ankle, kneePole, BODY.thigh, BODY.shin);
+      const leg = pose.straightKnee?.[side]
+        ? solveStraight(hip, ankle, BODY.thigh, BODY.shin)
+        : solveTwoBone(hip, ankle, kneePole, BODY.thigh, BODY.shin);
 
       const handT = pose.hands[side];
       const elbowPole = pose.elbowPole?.[side] || add(shoulder, rotY({ x: s.sign * 0.35, y: -0.1, z: -0.25 }));
@@ -447,77 +453,8 @@ export class Mannequin {
       joints[`${side}Foot`] = foot;
     }
 
-    this.placeMuscles(joints);
     this.joints = joints;
     return joints;
-  }
-
-  placeMuscles(j) {
-    const g = this.muscles;
-    const put = (obj, p) => obj.position.set(p.x, p.y, p.z);
-    if (g.glutes.visible) {
-      g.glutes.position.copy(this.trunk.position);
-      g.glutes.quaternion.copy(this.trunk.quaternion);
-      g.glutes.children[0].position.set(-0.07, -0.04, -0.10);
-      g.glutes.children[1].position.set(0.07, -0.04, -0.10);
-    }
-    if (g.hamstrings.visible) {
-      placeAlong(g.hamstrings.children[0], mix(j.LHip, j.LKnee, 0.15), mix(j.LHip, j.LKnee, 0.85));
-      placeAlong(g.hamstrings.children[1], mix(j.RHip, j.RKnee, 0.15), mix(j.RHip, j.RKnee, 0.85));
-      g.hamstrings.children[0].translateZ(-0.03);
-      g.hamstrings.children[1].translateZ(-0.03);
-    }
-    if (g.quads.visible) {
-      placeAlong(g.quads.children[0], mix(j.LHip, j.LKnee, 0.12), mix(j.LHip, j.LKnee, 0.88));
-      placeAlong(g.quads.children[1], mix(j.RHip, j.RKnee, 0.12), mix(j.RHip, j.RKnee, 0.88));
-    }
-    if (g.calves.visible) {
-      placeAlong(g.calves.children[0], mix(j.LKnee, j.LAnkle, 0.15), mix(j.LKnee, j.LAnkle, 0.7));
-      placeAlong(g.calves.children[1], mix(j.RKnee, j.RAnkle, 0.15), mix(j.RKnee, j.RAnkle, 0.7));
-    }
-    if (g.lats.visible) {
-      g.lats.position.copy(this.trunk.position);
-      g.lats.quaternion.copy(this.trunk.quaternion);
-      g.lats.children[0].position.set(-0.11, 0.34, -0.09);
-      g.lats.children[1].position.set(0.11, 0.34, -0.09);
-    }
-    if (g.back.visible) {
-      g.back.position.copy(this.trunk.position);
-      g.back.quaternion.copy(this.trunk.quaternion);
-      g.back.children[0].position.set(0, 0.38, -0.10);
-    }
-    if (g.shoulders.visible) {
-      put(g.shoulders.children[0], j.LShoulder);
-      put(g.shoulders.children[1], j.RShoulder);
-    }
-    if (g['rear-delts'].visible) {
-      put(g['rear-delts'].children[0], add(j.LShoulder, { x: 0, y: 0, z: -0.03 }));
-      put(g['rear-delts'].children[1], add(j.RShoulder, { x: 0, y: 0, z: -0.03 }));
-    }
-    if (g.triceps.visible) {
-      placeAlong(g.triceps.children[0], mix(j.LShoulder, j.LElbow, 0.2), mix(j.LShoulder, j.LElbow, 0.85));
-      placeAlong(g.triceps.children[1], mix(j.RShoulder, j.RElbow, 0.2), mix(j.RShoulder, j.RElbow, 0.85));
-    }
-    if (g.core.visible) {
-      g.core.position.copy(this.trunk.position);
-      g.core.quaternion.copy(this.trunk.quaternion);
-      g.core.children[0].position.set(0, 0.22, 0.10);
-    }
-    if (g.obliques.visible) {
-      g.obliques.position.copy(this.trunk.position);
-      g.obliques.quaternion.copy(this.trunk.quaternion);
-      g.obliques.children[0].position.set(-0.12, 0.22, 0.02);
-      g.obliques.children[1].position.set(0.12, 0.22, 0.02);
-    }
-    if (g.chest.visible) {
-      g.chest.position.copy(this.trunk.position);
-      g.chest.quaternion.copy(this.trunk.quaternion);
-      g.chest.children[0].position.set(0, 0.38, 0.11);
-    }
-    if (g.hips.visible) {
-      g.hips.position.copy(this.trunk.position);
-      g.hips.quaternion.copy(this.trunk.quaternion);
-    }
   }
 
   bounds() {
